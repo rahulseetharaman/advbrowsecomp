@@ -105,7 +105,7 @@ async def gen_one(i: int, spec: dict, guesses: list[dict]) -> dict:
         text, _ = await llm.chat(llm.GEN_MODEL, [{"role": "user", "content": ALT.format(exclude=excl, question=gt["query"])}],
                                  json_out=True, effort="medium", tag=f"f2alt:{qid}")
         alt = llm.parse_json(text)
-        alt_checked = await check_guesses(spec, [{**alt, "model": "gpt55_alternative"}])
+        alt_checked = await check_guesses(spec, [{**alt, "model": f"{llm.GEN_MODEL}_alternative"}])
         checked += alt_checked
         lures = pick_lures(spec, alt_checked)
     if not lures:

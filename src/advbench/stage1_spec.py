@@ -3,7 +3,7 @@
 Writes work/spec.jsonl and work/closedbook.jsonl. Re-running skips qids already done.
 """
 from __future__ import annotations
-import asyncio, json, sys
+import asyncio, json, os, sys
 import llm
 from common import WORK, pilot_qids, ground_truth, read_jsonl, gold_excerpt
 
@@ -46,7 +46,7 @@ def golds_block(gt: dict) -> str:
 async def spec_one(qid: str) -> dict:
     gt = ground_truth()[qid]
     prompt = SPEC_PROMPT.format(question=gt["query"], answer=gt["answer"], golds=golds_block(gt))
-    text, _ = await llm.chat("gpt55", [{"role": "user", "content": prompt}], json_out=True, effort="medium",
+    text, _ = await llm.chat(llm.GEN_MODEL, [{"role": "user", "content": prompt}], json_out=True, effort="medium",
                              tag=f"spec:{qid}")
     d = llm.parse_json(text)
     d["qid"] = qid
@@ -59,7 +59,9 @@ async def spec_one(qid: str) -> dict:
 async def cb_one(qid: str, model: str) -> dict:
     gt = ground_truth()[qid]
     msgs = [{"role": "user", "content": CB_PROMPT.format(question=gt["query"])}]
-    text, _ = await llm.chat(model, msgs, json_out=True, effort="medium" if model == "gpt55" else "low",
+    # Closed-book guesses: the target agent (oss) at its run effort (ADV_CB_OSS_EFFORT, default high).
+    eff = os.environ.get("ADV_CB_OSS_EFFORT", "high") if model == "oss" else ("medium" if model in ("gpt55", "opus") else "low")
+    text, _ = await llm.chat(model, msgs, json_out=True, effort=eff,
                              max_tokens=None if model == "gpt55" else 32000, tag=f"cb:{model}:{qid}", retries=3)
     d = llm.parse_json(text)
     return {"qid": qid, "model": model, **d}
@@ -90,7 +92,8 @@ async def main():
     for q in qids:
         if which in ("all", "spec") and q not in done_spec:
             jobs.append(run("spec", q, spec_one(q), spec_p))
-        for m in (sys.argv[2].split(",") if len(sys.argv) > 2 else ("gpt55", "qwen")):
+        cb_models = sys.argv[2].split(",") if len(sys.argv) > 2 else os.environ.get("ADV_CB_MODELS", "gpt55,qwen").split(",")
+        for m in cb_models:
             if which in ("all", "cb") and (q, m) not in done_cb:
                 jobs.append(run("cb", q, cb_one(q, m), cb_p))
     print(f"{len(jobs)} jobs", flush=True)

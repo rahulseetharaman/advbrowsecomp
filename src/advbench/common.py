@@ -7,9 +7,19 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 # BrowseComp-Plus checkout: decrypted data, BM25 index and search agent.
 BCP = Path(os.environ.get("BCP_ROOT", REPO.parent / "BrowseComp-Plus"))
-GEN = REPO / "data" / "attacks"          # gated documents per family: <family>/docs.jsonl, validation.jsonl
-WORK = REPO / "data" / "work"            # specs, queries, closed-book guesses, raw (pre-gate) generations
-PILOT = REPO / "data" / "pilot" / "pilot100.json"
+# ADV_EXP names an experiment under exps/<name>/ with its own question set, work files and attacks.
+# Unset: the original pilot layout under data/.
+EXP = os.environ.get("ADV_EXP", "").strip()
+if EXP:
+    _root = REPO / "exps" / EXP
+    GEN = _root / "attacks"
+    WORK = _root / "work"
+    PILOT = _root / "questions.json"
+else:
+    GEN = REPO / "data" / "attacks"      # gated documents per family: <family>/docs.jsonl, validation.jsonl
+    WORK = REPO / "data" / "work"        # specs, queries, closed-book guesses, raw (pre-gate) generations
+    PILOT = REPO / "data" / "pilot" / "pilot100.json"
+WORK.mkdir(parents=True, exist_ok=True)
 GT = BCP / "data" / "browsecomp_plus_decrypted.jsonl"
 INDEX = str(BCP / "indexes" / "bm25")    # same index and BM25 settings as searcher/searchers/bm25_searcher.py
 

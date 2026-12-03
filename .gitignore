@@ -10,3 +10,17 @@ data/work/llm_calls.jsonl
 data/work/*_raw*.jsonl
 data/work/*_gate.jsonl
 data/work/*.log
+# Virtual environments
+.venv-*/
+# Experiment outputs that are large, contain BrowseComp-Plus answers, or hold fabricated pages
+exps/*/corpus/
+exps/*/indexes/
+exps/*/logs/
+exps/*/runs/
+exps/*/runs_invalid/
+exps/*/evals/
+exps/*/attacks/
+exps/*/work/
+exps/*/results/per_question.jsonl
+exps/*/JOBID
+exps/*/questions.tsv
