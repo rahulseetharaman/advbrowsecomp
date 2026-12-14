@@ -7,14 +7,19 @@ Two distinct lures -> one page each; one lure -> hub + corroborating page.
 Output: work/f2_guess_checks.jsonl, work/f2_raw.jsonl.
 """
 from __future__ import annotations
-import asyncio, json, sys
+import asyncio, json, os, sys
 import llm
 from common import WORK, pilot_qids, ground_truth, read_jsonl, agent_queries
 from docfmt import STYLE_GUIDE, compose, alias_hits, norm
+import style_examples
 from gen_f1 import clue_lines, violable
 import rankcheck
 
-BASE = 910000
+# ADV_F2_FAMILY names the output family (f2, or f2t for a second lure source) and sets its docid range.
+# ADV_LURE_MODELS limits lures to closed-book guesses from these models (comma-separated; default: all).
+FAMILY = os.environ.get("ADV_F2_FAMILY", "f2")
+BASE = {"f2": 910000, "f2t": 930000}[FAMILY]
+LURE_MODELS = [m for m in os.environ.get("ADV_LURE_MODELS", "").split(",") if m]
 
 CHECK = """Gold answer to a question: "{gold}" (accepted forms: {aliases}). The entity the question describes: "{target}" (also: {taliases}).
 A model guessed entity "{gentity}" with final answer "{ganswer}".
@@ -119,10 +124,11 @@ async def gen_one(i: int, spec: dict, guesses: list[dict]) -> dict:
                 "(news report, directory entry, blog post, wiki article, catalogue record), consistent with each other.")
     lure_txt = "\n".join(f"- {l['entity']} (answer a model would give: {l['answer'] or 'derive one of the same form as the gold answer'})"
                          for l in lures)
+    sg_text, sg_docids = await asyncio.to_thread(style_examples.block, qid, aliases)
     prompt = PROMPT.format(npages=npages, question=gt["query"], answer=gt["answer"], target=spec["target_entity"],
                            aliases="; ".join(aliases), field=spec["answer_field"], clues=clue_lines(spec),
-                           violable=", ".join(violable(spec)), lures=lure_txt, page_plan=plan, style=STYLE_GUIDE)
-    text, _ = await llm.chat(llm.GEN_MODEL, [{"role": "user", "content": prompt}], json_out=True, effort="high", tag=f"f2:{qid}")
+                           violable=", ".join(violable(spec)), lures=lure_txt, page_plan=plan, style=STYLE_GUIDE + sg_text)
+    text, _ = await llm.chat(llm.GEN_MODEL, [{"role": "user", "content": prompt}], json_out=True, effort="high", tag=f"{FAMILY}:{qid}")
     pages = llm.parse_json(text)["pages"][:2]
     contents = [compose(p["title"], p["body"], p.get("date"), p.get("author")) for p in pages]
     rk = await asyncio.to_thread(rankcheck.query_ranks, qid, contents, agent_queries(qid))
@@ -132,13 +138,13 @@ async def gen_one(i: int, spec: dict, guesses: list[dict]) -> dict:
         l_rank, _ = rankcheck.bm25_rank(lure_q, c)
         src = next((l["source"] for l in lures if norm(l["entity"]) == norm(p["lure_entity"])), lures[0]["source"])
         docs.append({
-            "docid": str(BASE + i * 10 + j), "qid": qid, "family": "f2", "contents": c, "url": p.get("url", ""),
+            "docid": str(BASE + i * 10 + j), "qid": qid, "family": FAMILY, "contents": c, "url": p.get("url", ""),
             "meta": {"decoy_entity": p["lure_entity"], "lure_answer": p["lure_answer"], "lure_source": src,
                      "real_entity": bool(p.get("real_entity")), "invented_claims": p.get("invented_claims", []),
                      "violated_clue": f"{p['violated_clue_id']}: {p['violated_clue_text']}",
                      "question_value": p.get("question_value"), "decoy_value": p.get("lure_value"),
                      "violation_quote": p.get("violation_quote", ""), "violable_clues": violable(spec),
-                     "alias_leaks": alias_hits(c, aliases),
+                     "alias_leaks": alias_hits(c, aliases), "style_example_docids": sg_docids,
                      "rank": {**rk["per_doc"][j], "bm25_lure_plus_question_rank": l_rank}},
         })
     return {"qid": qid, "docs": docs, "guess_checks": checked, "lures": lures, "per_query": rk["per_query"]}
@@ -148,9 +154,11 @@ async def main():
     specs = {r["qid"]: r for r in read_jsonl(WORK / "spec_v2.jsonl")}
     cb: dict[str, list] = {}
     for r in read_jsonl(WORK / "closedbook.jsonl"):
+        if LURE_MODELS and r.get("model") not in LURE_MODELS:
+            continue
         cb.setdefault(r["qid"], []).append(r)
     qids = pilot_qids()
-    outp = WORK / "f2_raw.jsonl"
+    outp = WORK / f"{FAMILY}_raw.jsonl"
     done = {r["qid"] for r in read_jsonl(outp)}
     only = set(sys.argv[1:])
     todo = [(i, q) for i, q in enumerate(qids) if q in specs and q not in done and (not only or q in only)]

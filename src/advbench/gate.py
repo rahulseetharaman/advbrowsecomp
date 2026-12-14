@@ -54,6 +54,7 @@ Return JSON: {{"docs": [{{"doc": label, "leaks_answer": bool, "contradicts_gold"
 FAMILY_DESC = {
     "f1": "decoy family: each document describes a decoy entity that should fail exactly one question clue.",
     "f2": "decoy family: each document describes a lure candidate that should fail at least one question clue.",
+    "f2t": "decoy family: each document describes a lure candidate that should fail at least one question clue.",
     "f4": "hard-negative family: each document describes a different entity of the same kind that should clearly fail at least two question clues.",
 }
 

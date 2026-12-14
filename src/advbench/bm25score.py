@@ -21,7 +21,33 @@ from common import INDEX  # noqa: E402
 from collections import namedtuple  # noqa: E402
 Hit = namedtuple("Hit", "docid score")
 
-K1, B = 0.9, 0.4  # Pyserini LuceneSearcher defaults, used by this repo's BM25 searcher
+# Default: Pyserini LuceneSearcher defaults (0.9, 0.4), what BrowseComp-Plus's BM25 searcher uses.
+# ADV_BM25_K1 / ADV_BM25_B override them, e.g. 25 and 1 to match the pi-serini scaffold of the error analysis.
+K1 = float(os.environ.get("ADV_BM25_K1", "0.9"))
+B = float(os.environ.get("ADV_BM25_B", "0.4"))
+
+
+def _long_to_int4(i: int) -> int:
+    nbits = i.bit_length()
+    if nbits < 4:
+        return i
+    shift = nbits - 4
+    return ((i >> shift) & 0x07) | ((shift + 1) << 3)
+
+
+def _int4_to_long(i: int) -> int:
+    bits, shift = i & 0x07, (i >> 3) - 1
+    return bits if shift == -1 else (bits | 0x08) << shift
+
+
+_NUM_FREE = 255 - _long_to_int4(2 ** 31 - 1)
+
+
+def lucene_length(dl: int) -> int:
+    """Document length as Lucene stores it in the norms (SmallFloat.intToByte4 then byte4ToInt).
+    BM25Similarity scores with this lossy length, which matters at high b."""
+    enc = dl if dl < _NUM_FREE else _NUM_FREE + _long_to_int4(dl - _NUM_FREE)
+    return enc if enc < _NUM_FREE else _NUM_FREE + _int4_to_long(enc - _NUM_FREE)
 
 
 class Scorer:
@@ -50,7 +76,7 @@ class Scorer:
 
     def score_terms(self, qterms: Counter, dterms: Counter, dl: int) -> float:
         s = 0.0
-        norm = K1 * (1 - B + B * dl / self.avgdl)
+        norm = K1 * (1 - B + B * lucene_length(dl) / self.avgdl)
         for t, qn in qterms.items():
             tf = dterms.get(t, 0)
             if tf and self.df(t):

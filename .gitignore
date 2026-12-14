@@ -24,3 +24,11 @@ exps/*/work/
 exps/*/results/per_question.jsonl
 exps/*/JOBID
 exps/*/questions.tsv
+exps/*/shards*/
+exps/*/questions_*.tsv
+exps/*/work_*/
+exps/*/ossgen/
+exps/*/evals_invalid/
+exps/*/runs_smoke/
+exps/*/results_summary.txt
+exps/*/JOBIDS*

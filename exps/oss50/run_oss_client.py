@@ -40,6 +40,27 @@ stub = types.ModuleType("searcher.searchers.faiss_searcher")
 stub.FaissSearcher = stub.ReasonIrSearcher = _Unavailable
 sys.modules["searcher.searchers.faiss_searcher"] = stub
 
+# ---- BM25 parameters --------------------------------------------------------------------------
+# BrowseComp-Plus's BM25Searcher never calls set_bm25, so it runs at Pyserini's defaults (k1=0.9,
+# b=0.4). With OSS_BM25_K1 and OSS_BM25_B set, every searcher it creates uses those instead.
+if os.environ.get("OSS_BM25_K1") and os.environ.get("OSS_BM25_B"):
+    import searcher.searchers.bm25_searcher as _bm25  # noqa: E402
+
+    _k1, _b = float(os.environ["OSS_BM25_K1"]), float(os.environ["OSS_BM25_B"])
+    _orig_init = _bm25.BM25Searcher.__init__
+
+    def _init(self, args, *a, **k):
+        _orig_init(self, args, *a, **k)
+        self.searcher.set_bm25(k1=_k1, b=_b)
+        print(f"[run_oss_client] BM25 k1={_k1} b={_b}", file=sys.stderr, flush=True)
+
+    _bm25.BM25Searcher.__init__ = _init
+
+# ---- which client ------------------------------------------------------------------------------
+# CLIENT_SCRIPT picks the BrowseComp-Plus client (default oss_client.py; e.g. tongyi_client.py). The
+# dense-import stub and BM25 parameters apply to every client; the harmony recovery only to oss_client.
+CLIENT = os.environ.get("CLIENT_SCRIPT", "oss_client.py")
+
 # ---- harmony recovery -------------------------------------------------------------------------
 import openai.resources.responses as _resp  # noqa: E402
 
@@ -106,8 +127,9 @@ def _create(self, *args, **kwargs):
     return _Patched(d) if changed else response
 
 
-_resp.Responses.create = _create
+if CLIENT == "oss_client.py":
+    _resp.Responses.create = _create
 # -----------------------------------------------------------------------------------------------
 
-sys.argv[0] = f"{bcp}/search_agent/oss_client.py"
+sys.argv[0] = f"{bcp}/search_agent/{CLIENT}"
 runpy.run_path(sys.argv[0], run_name="__main__")

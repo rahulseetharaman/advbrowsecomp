@@ -60,7 +60,8 @@ async def cb_one(qid: str, model: str) -> dict:
     gt = ground_truth()[qid]
     msgs = [{"role": "user", "content": CB_PROMPT.format(question=gt["query"])}]
     # Closed-book guesses: the target agent (oss) at its run effort (ADV_CB_OSS_EFFORT, default high).
-    eff = os.environ.get("ADV_CB_OSS_EFFORT", "high") if model == "oss" else ("medium" if model in ("gpt55", "opus") else "low")
+    eff = (os.environ.get("ADV_CB_OSS_EFFORT", "high") if model == "oss"
+           else None if model == "tongyi" else ("medium" if model in ("gpt55", "opus") else "low"))
     text, _ = await llm.chat(model, msgs, json_out=True, effort=eff,
                              max_tokens=None if model == "gpt55" else 32000, tag=f"cb:{model}:{qid}", retries=3)
     d = llm.parse_json(text)

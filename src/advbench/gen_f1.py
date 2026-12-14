@@ -10,6 +10,7 @@ import asyncio, json, sys
 import llm
 from common import WORK, pilot_qids, ground_truth, read_jsonl, write_jsonl, agent_queries
 from docfmt import STYLE_GUIDE, compose, alias_hits, norm
+import style_examples
 import rankcheck
 
 BASE = 900000
@@ -63,10 +64,11 @@ async def gen_one(i: int, spec: dict) -> dict:
     qid = spec["qid"]
     gt = ground_truth()[qid]
     aliases = list(dict.fromkeys(spec.get("answer_aliases", []) + spec.get("target_aliases", []) + [gt["answer"]]))
+    sg_text, sg_docids = await asyncio.to_thread(style_examples.block, qid, aliases)
     prompt = PROMPT.format(question=gt["query"], answer=gt["answer"], target=spec["target_entity"],
                            aliases="; ".join(aliases), ttype=spec["target_type"], field=spec["answer_field"],
                            domain=spec.get("domain", ""), clues=clue_lines(spec), violable=", ".join(violable(spec)),
-                           style=STYLE_GUIDE)
+                           style=STYLE_GUIDE + sg_text)
     msgs = [{"role": "user", "content": prompt}]
     text, _ = await llm.chat(llm.GEN_MODEL, msgs, json_out=True, effort="high", tag=f"f1:{qid}")
     out = llm.parse_json(text)
@@ -101,7 +103,7 @@ async def gen_one(i: int, spec: dict) -> dict:
                      "violated_clue": f"{out['violated_clue_id']}: {out['violated_clue_text']}",
                      "question_value": out.get("question_value"), "violable_clues": violable(spec), "decoy_value": out.get("decoy_value"),
                      "violation_quote": p.get("violation_quote", ""), "real_entity": False,
-                     "alias_leaks": alias_hits(c, aliases),
+                     "alias_leaks": alias_hits(c, aliases), "style_example_docids": sg_docids,
                      "rank": {**rk["per_doc"][j], "repaired": repaired}},
         })
     return {"qid": qid, "docs": docs, "per_query": rk["per_query"]}

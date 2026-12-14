@@ -30,6 +30,9 @@ def client(provider: str) -> AsyncOpenAI:
         elif provider == "oss":
             # gpt-oss served by vLLM (OpenAI-compatible); OSS_BASE_URL e.g. http://artemis:8000/v1
             _clients[provider] = AsyncOpenAI(api_key="EMPTY", base_url=os.environ["OSS_BASE_URL"], timeout=1800)
+        elif provider == "tongyi":
+            # Tongyi-DeepResearch served by vLLM (OpenAI-compatible); TONGYI_BASE_URL
+            _clients[provider] = AsyncOpenAI(api_key="EMPTY", base_url=os.environ["TONGYI_BASE_URL"], timeout=1800)
         else:
             _clients[provider] = AsyncOpenAI(api_key=os.environ["OPENROUTER_API_KEY"],
                                              base_url="https://openrouter.ai/api/v1", timeout=900)
@@ -41,6 +44,7 @@ MODELS = {
     "qwen": ("openrouter", "qwen/qwen3.8-27b"),
     "opus": ("anthropic", "claude-opus-5-5"),
     "oss": ("oss", "openai/gpt-oss-120b"),
+    "tongyi": ("tongyi", "Alibaba-NLP/Tongyi-DeepResearch-30B-A3B"),
 }
 
 # Model for generation and gating (default gpt-5.4-mini). The pilot docs were generated with gpt-5.5
@@ -67,14 +71,14 @@ async def chat(model_key: str, messages: list[dict], *, json_out: bool = False, 
                max_tokens: int | None = None, tag: str = "", retries: int = 4) -> tuple[str, dict]:
     provider, model = MODELS[model_key]
     # The effort cap is for generation and gating; closed-book guesses from the target agent (oss) keep theirs.
-    if provider != "oss" and effort and effort in _EFFORT_ORDER and _EFFORT_ORDER.index(effort) > _EFFORT_ORDER.index(MAX_EFFORT):
+    if provider not in ("oss", "tongyi") and effort and effort in _EFFORT_ORDER and _EFFORT_ORDER.index(effort) > _EFFORT_ORDER.index(MAX_EFFORT):
         effort = MAX_EFFORT
     if provider == "anthropic":
         return await _chat_anthropic(model, messages, json_out=json_out, effort=effort, max_tokens=max_tokens,
                                      tag=tag, retries=retries)
     kw: dict = {"model": model, "messages": messages}
-    if provider in ("openai", "oss"):
-        if effort:
+    if provider in ("openai", "oss", "tongyi"):
+        if effort and provider != "tongyi":   # Tongyi (Qwen3-based) takes no reasoning_effort
             kw["reasoning_effort"] = effort
         if json_out and provider == "openai":
             kw["response_format"] = {"type": "json_object"}
@@ -91,6 +95,8 @@ async def chat(model_key: str, messages: list[dict], *, json_out: bool = False, 
         try:
             r = await client(provider).chat.completions.create(**kw)
             text = r.choices[0].message.content or ""
+            # Qwen3-style models (Tongyi) may put their reasoning in the reply as <think>...</think>.
+            text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
             usage = r.usage.model_dump() if r.usage else {}
             with LOG.open("a") as f:
                 f.write(json.dumps({"t": time.time(), "tag": tag, "model": model, "secs": round(time.time() - t0, 1),
